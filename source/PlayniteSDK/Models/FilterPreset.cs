@@ -82,6 +82,7 @@ namespace Playnite.SDK.Models
 
     public class FilterPresetSettings
     {
+        public FilterRule Rule { get; set; }
         public bool UseAndFilteringStyle { get; set; }
         public bool IsInstalled { get; set; }
         public bool IsUnInstalled { get; set; }
@@ -112,6 +113,138 @@ namespace Playnite.SDK.Models
         public EnumFilterItemProperties Modified { get; set; }
         public EnumFilterItemProperties PlayTime { get; set; }
         public EnumFilterItemProperties InstallSize { get; set; }
+
+        public FilterPresetSettings GetClone()
+        {
+            return Clone(0);
+        }
+
+        internal FilterPresetSettings Clone(int depth)
+        {
+            if (depth > 64)
+            {
+                return null;
+            }
+
+            return new FilterPresetSettings
+            {
+                Rule = Rule?.Clone(depth + 1),
+                UseAndFilteringStyle = UseAndFilteringStyle,
+                IsInstalled = IsInstalled,
+                IsUnInstalled = IsUnInstalled,
+                Hidden = Hidden,
+                Favorite = Favorite,
+                Name = Name,
+                Version = Version,
+                ReleaseYear = ReleaseYear == null ? null : new StringFilterItemProperties(ReleaseYear.Values?.ToList()),
+                Genre = Clone(Genre),
+                Platform = Clone(Platform),
+                Publisher = Clone(Publisher),
+                Developer = Clone(Developer),
+                Category = Clone(Category),
+                Tag = Clone(Tag),
+                Series = Clone(Series),
+                Region = Clone(Region),
+                Source = Clone(Source),
+                AgeRating = Clone(AgeRating),
+                Library = Clone(Library),
+                CompletionStatuses = Clone(CompletionStatuses),
+                Feature = Clone(Feature),
+                UserScore = Clone(UserScore),
+                CriticScore = Clone(CriticScore),
+                CommunityScore = Clone(CommunityScore),
+                LastActivity = Clone(LastActivity),
+                RecentActivity = Clone(RecentActivity),
+                Added = Clone(Added),
+                Modified = Clone(Modified),
+                PlayTime = Clone(PlayTime),
+                InstallSize = Clone(InstallSize)
+            };
+        }
+
+        private static IdItemFilterItemProperties Clone(IdItemFilterItemProperties value)
+        {
+            return value == null ? null : new IdItemFilterItemProperties { Ids = value.Ids?.ToList(), Text = value.Text };
+        }
+
+        private static EnumFilterItemProperties Clone(EnumFilterItemProperties value)
+        {
+            return value == null ? null : new EnumFilterItemProperties(value.Values?.ToList());
+        }
+    }
+
+    public enum FilterRuleOperator
+    {
+        And,
+        Or
+    }
+
+    public enum FilterRuleField
+    {
+        None,
+        IsInstalled,
+        IsUnInstalled,
+        Favorite,
+        Hidden,
+        UseAndFilteringStyle,
+        Name,
+        Version,
+        ReleaseYear,
+        Platform,
+        Library,
+        Genre,
+        Developer,
+        Publisher,
+        Category,
+        Tag,
+        Feature,
+        PlayTime,
+        InstallSize,
+        CompletionStatuses,
+        Series,
+        Region,
+        Source,
+        AgeRating,
+        UserScore,
+        CommunityScore,
+        CriticScore,
+        LastActivity,
+        RecentActivity,
+        Added,
+        Modified
+    }
+
+    public class FilterRule
+    {
+        public FilterRuleOperator Operator { get; set; } = FilterRuleOperator.And;
+        public FilterRuleField Field { get; set; }
+        public string Name { get; set; }
+        public bool Negate { get; set; }
+        public FilterPresetSettings Condition { get; set; }
+        public List<FilterRule> Children { get; set; } = new List<FilterRule>();
+
+        public FilterRule GetClone()
+        {
+            return Clone(0);
+        }
+
+        internal FilterRule Clone(int depth)
+        {
+            if (depth > 64)
+            {
+                return null;
+            }
+
+            return new FilterRule
+            {
+                Operator = Operator,
+                Field = Field,
+                Name = Name,
+                Negate = Negate,
+                Condition = Condition?.Clone(depth + 1),
+                Children = Children?.Select(child => child?.Clone(depth + 1)).Where(child => child != null).ToList()
+            };
+        }
     }
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 

@@ -84,6 +84,10 @@
         <Setter Property="Margin" Value="15,5,15,5" />
     </Style>
 
+    <Style x:Key="AdvancedRuleComboBoxEx" TargetType="ComboBoxEx" BasedOn="{StaticResource {x:Type ComboBoxEx}}">
+        <Setter Property="Margin" Value="2,4,4,4" />
+    </Style>
+
     <Style x:Key="FilterPanelText" TargetType="TextBlock" BasedOn="{StaticResource TextBlockBaseStyle}">
         <Setter Property="Margin" Value="15,20,15,5" />
     </Style>

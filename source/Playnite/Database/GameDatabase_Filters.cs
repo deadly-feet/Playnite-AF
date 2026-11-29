@@ -60,6 +60,16 @@ namespace Playnite.Database
 
         public bool Match(Game game)
         {
+            if (filterSettings.Rule != null)
+            {
+                if (!IsValidRule(filterSettings.Rule, 0))
+                {
+                    return false;
+                }
+
+                return MatchRule(game, filterSettings.Rule, 0);
+            }
+
             if (!MatchInstallStatus(game))
                 return false;
 
@@ -145,6 +155,80 @@ namespace Playnite.Database
                 return false;
 
             return true;
+        }
+
+        private bool MatchRule(Game game, FilterRule rule, int depth)
+        {
+            if (rule == null || depth > 64)
+            {
+                return false;
+            }
+
+            bool result;
+            if (rule.Condition != null)
+            {
+                if (rule.Children?.Count > 0)
+                {
+                    return false;
+                }
+
+                var condition = FilterSettings.FromSdkFilterSettings(rule.Condition);
+                condition.Rule = null;
+                result = new FilterMatcher(condition, useFuzzyNameMatch).Match(game);
+            }
+            else if (rule.Children?.Count > 0)
+            {
+                if (rule.Children.All(child => child.Condition != null))
+                {
+                    var groups = rule.Children.ToList();
+                    result = MatchRule(game, groups[0], depth + 1);
+                    var legacyOperator = rule.Operator;
+                    var useLegacyOperator = legacyOperator == FilterRuleOperator.Or && groups.Skip(1).All(child => child.Operator == FilterRuleOperator.And);
+                    for (var index = 1; index < groups.Count; index++)
+                    {
+                        var groupResult = MatchRule(game, groups[index], depth + 1);
+                        var operation = useLegacyOperator ? legacyOperator : groups[index].Operator;
+                        result = operation == FilterRuleOperator.And ? result && groupResult :
+                            operation == FilterRuleOperator.Or ? result || groupResult : false;
+                    }
+                }
+                else if (rule.Operator == FilterRuleOperator.And)
+                {
+                    result = rule.Children.All(child => MatchRule(game, child, depth + 1));
+                }
+                else if (rule.Operator == FilterRuleOperator.Or)
+                {
+                    result = rule.Children.Any(child => MatchRule(game, child, depth + 1));
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
+
+            return rule.Negate ? !result : result;
+        }
+
+        private static bool IsValidRule(FilterRule rule, int depth)
+        {
+            if (rule == null || depth > 64)
+            {
+                return false;
+            }
+
+            if (rule.Condition != null)
+            {
+                return Enum.IsDefined(typeof(FilterRuleOperator), rule.Operator) &&
+                    rule.Condition.Rule == null && (rule.Children == null || rule.Children.Count == 0);
+            }
+
+            return Enum.IsDefined(typeof(FilterRuleOperator), rule.Operator) &&
+                rule.Children?.Count > 0 &&
+                rule.Children.All(child => IsValidRule(child, depth + 1));
         }
 
         private bool MatchInstallStatus(Game game)

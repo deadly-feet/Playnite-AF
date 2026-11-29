@@ -29,6 +29,20 @@ namespace Playnite
         /// Additional filters
         /// </summary>
         public const string AditionalFilters = "LOCAditionalFilters";
+        public const string AdvancedFilterTitle = "LOCAdvancedFilterTitle";
+        public const string AdvancedFilterUseCurrent = "LOCAdvancedFilterUseCurrent";
+        public const string AdvancedFilterUseLegacy = "LOCAdvancedFilterUseLegacy";
+        public const string AdvancedFilterGroup = "LOCAdvancedFilterGroup";
+        public const string AdvancedFilterCondition = "LOCAdvancedFilterCondition";
+        public const string AdvancedFilterReplace = "LOCAdvancedFilterReplace";
+        public const string AdvancedFilterEditCondition = "LOCAdvancedFilterEditCondition";
+        public const string AdvancedFilterUpdateCondition = "LOCAdvancedFilterUpdateCondition";
+        public const string AdvancedFilterNot = "LOCAdvancedFilterNot";
+        public const string AdvancedFilterAddGroup = "LOCAdvancedFilterAddGroup";
+        public const string AdvancedFilterAddCondition = "LOCAdvancedFilterAddCondition";
+        public const string AdvancedFilterRemove = "LOCAdvancedFilterRemove";
+        public const string AdvancedFilterAnd = "LOCAdvancedFilterAnd";
+        public const string AdvancedFilterOr = "LOCAdvancedFilterOr";
         /// <summary>
         /// Filters
         /// </summary>

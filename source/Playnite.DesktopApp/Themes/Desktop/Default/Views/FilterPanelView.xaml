@@ -39,6 +39,20 @@
         <Setter Property="Margin" Value="8,0,6,0" />
     </Style>
 
+    <Style x:Key="AdvancedRuleButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Margin" Value="0,0,4,4" />
+        <Setter Property="Padding" Value="6,3" />
+    </Style>
+
+    <Style x:Key="AdvancedRuleCheckBox" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="AdvancedRuleComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="Margin" Value="0,0,4,0" />
+    </Style>
+
     <Style x:Key="FilterPresetButtonAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="FontFamily" Value="{StaticResource FontIcoFont}" />
         <Setter Property="Padding" Value="5" />

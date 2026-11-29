@@ -84,7 +84,7 @@ namespace Playnite
         {
             if (Values.HasItems())
             {
-                return new SdkModels.StringFilterItemProperties(Values);
+                return new SdkModels.StringFilterItemProperties(Values.ToList());
             }
             else
             {
@@ -98,7 +98,7 @@ namespace Playnite
             {
                 if (sdk.Values.HasItems())
                 {
-                    return new StringFilterItemProperties(sdk.Values);
+                    return new StringFilterItemProperties(sdk.Values.ToList());
                 }
             }
 
@@ -161,7 +161,7 @@ namespace Playnite
         {
             if (Values.HasItems())
             {
-                return new SdkModels.EnumFilterItemProperties(Values);
+                return new SdkModels.EnumFilterItemProperties(Values.ToList());
             }
             else
             {
@@ -175,7 +175,7 @@ namespace Playnite
             {
                 if (sdk.Values.HasItems())
                 {
-                    return new EnumFilterItemProperties(sdk.Values);
+                    return new EnumFilterItemProperties(sdk.Values.ToList());
                 }
             }
 
@@ -283,7 +283,7 @@ namespace Playnite
             }
             else if (Ids.HasItems())
             {
-                return new SdkModels.IdItemFilterItemProperties(Ids);
+                return new SdkModels.IdItemFilterItemProperties(Ids.ToList());
             }
             else
             {
@@ -297,7 +297,7 @@ namespace Playnite
             {
                 if (sdk.Ids.HasItems())
                 {
-                    return new IdItemFilterItemProperties(sdk.Ids);
+                    return new IdItemFilterItemProperties(sdk.Ids.ToList());
                 }
                 else if (!sdk.Text.IsNullOrEmpty())
                 {
@@ -313,6 +313,8 @@ namespace Playnite
     {
         public const string MissingFieldString = "{}";
 
+        public SdkModels.FilterRule Rule { get; set; }
+
         [JsonIgnore]
         public bool SearchActive
         {
@@ -325,6 +327,7 @@ namespace Playnite
             get
             {
                 return
+                    Rule != null ||
                     IsInstalled ||
                     IsUnInstalled ||
                     Hidden ||
@@ -958,6 +961,12 @@ namespace Playnite
             SuppressFilterChanges = true;
             var filterChanges = new List<string>();
 
+            if (Rule != null)
+            {
+                Rule = null;
+                filterChanges.Add(nameof(Rule));
+            }
+
             if (Name != null)
             {
                 Name = null;
@@ -1149,6 +1158,7 @@ namespace Playnite
         {
             return new SdkModels.FilterPresetSettings
             {
+                Rule = Rule?.GetClone(),
                 UseAndFilteringStyle = UseAndFilteringStyle,
                 IsInstalled = IsInstalled,
                 IsUnInstalled = IsUnInstalled,
@@ -1186,6 +1196,8 @@ namespace Playnite
         {
             return new FilterSettings
             {
+                Rule = settings.Rule?.GetClone(),
+                UseAndFilteringStyle = settings.UseAndFilteringStyle,
                 IsInstalled = settings.IsInstalled,
                 IsUnInstalled = settings.IsUnInstalled,
                 Hidden = settings.Hidden,
@@ -1218,10 +1230,16 @@ namespace Playnite
             };
         }
 
-        public void ApplyFilter(SdkModels.FilterPresetSettings settings)
+        public void ApplyFilter(SdkModels.FilterPresetSettings settings, bool preserveRule = false)
         {
             var filterChanges = new List<string>();
             SuppressFilterChanges = true;
+
+            if (!preserveRule && !ReferenceEquals(Rule, settings.Rule))
+            {
+                Rule = settings.Rule?.GetClone();
+                filterChanges.Add(nameof(Rule));
+            }
 
             if (UseAndFilteringStyle != settings.UseAndFilteringStyle)
             {
@@ -1407,6 +1425,11 @@ namespace Playnite
         }
 
         #region Serialization Conditions
+
+        public bool ShouldSerializeRule()
+        {
+            return Rule != null;
+        }
 
         public bool ShouldSerializeName()
         {
