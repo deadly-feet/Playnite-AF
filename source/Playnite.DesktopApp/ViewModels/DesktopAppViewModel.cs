@@ -292,12 +292,12 @@ namespace Playnite.DesktopApp.ViewModels
 
         private void ViewSettings_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (!IgnoreFilterChanges && ActiveFilterPreset != null)
+            if (!IgnoreFilterChanges && ActiveFilterPreset != null &&
+                ((e.PropertyName == nameof(ViewSettings.SortingOrder) && ActiveFilterPreset.SortingOrder != null) ||
+                (e.PropertyName == nameof(ViewSettings.SortingOrderDirection) && ActiveFilterPreset.SortingOrderDirection != null) ||
+                (e.PropertyName == nameof(ViewSettings.GroupingOrder) && ActiveFilterPreset.GroupingOrder != null)))
             {
-                if (ActiveFilterPreset.SortingOrder != null)
-                {
-                    ActiveFilterPreset = null;
-                }
+                ActiveFilterPreset = null;
             }
 
             if (e.PropertyName == nameof(ViewSettings.GamesViewType))
