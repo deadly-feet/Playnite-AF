@@ -17,6 +17,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Playnite.Controls
 {
@@ -50,9 +51,58 @@ namespace Playnite.Controls
     [TemplatePart(Name = "PART_TextTitle", Type = typeof(TextBlock))]
     public class WindowBase : Window, INotifyPropertyChanged
     {
+        private const uint ABM_GETAUTOHIDEBAREX = 0x0000000B;
+        private const int WM_SIZE = 0x0005;
+        private const int WM_MOUSEMOVE = 0x0200;
+        private const int WM_MOUSELEAVE = 0x02A3;
+        private const int SIZE_MAXIMIZED = 2;
+        private const uint TME_LEAVE = 0x00000002;
+        private const uint WINEVENT_OUTOFCONTEXT = 0;
+        private const int OBJID_WINDOW = 0;
+        private const int CHILDID_SELF = 0;
+
+        private enum AppBarEdge : uint
+        {
+            Left,
+            Top,
+            Right,
+            Bottom
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct AppBarData
+        {
+            public int Size;
+            public IntPtr Window;
+            public uint CallbackMessage;
+            public uint Edge;
+            public RECT Bounds;
+            public IntPtr Parameter;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TrackMouseEventData
+        {
+            public uint Size;
+            public uint Flags;
+            public IntPtr Window;
+            public uint HoverTime;
+        }
+
+        [DllImport("shell32.dll", EntryPoint = "SHAppBarMessage")]
+        private static extern IntPtr ShellAppBarMessage(uint message, ref AppBarData data);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool TrackMouseEvent(ref TrackMouseEventData eventTrack);
+
         public readonly WindowPositionHandler PositionHandler;
         private readonly EmptyWindowAutomationPeer emptyAutomationPeer;
         private HwndSource hwndSource;
+        private bool hasAutoHideTaskbarOnMonitor;
+        private bool isRefreshingMaximizedFrame;
+        private readonly HashSet<IntPtr> autoHideTaskbarWindows = new HashSet<IntPtr>();
+        private IntPtr taskbarWinEventHook;
+        private readonly WinEventDelegate taskbarWinEventCallback;
         private readonly Dictionary<int, Action> hotKeyHandlers = new Dictionary<int, Action>();
 
         private Button MinimizeButton;
@@ -220,6 +270,7 @@ namespace Playnite.Controls
 
         public WindowBase() : base()
         {
+            taskbarWinEventCallback = TaskbarWinEventCallback;
             // Disabled as this breaks combobox binding on multiple places: https://github.com/JosefNemec/Playnite/issues/4385
             // It's originally a fix from: https://github.com/JosefNemec/Playnite/pull/4359
             //Language = XmlLanguage.GetLanguage(Localization.ApplicationLanguageCultureInfo.Name);
@@ -241,6 +292,11 @@ namespace Playnite.Controls
             Closed += (_, __) =>
             {
                 hwndSource?.RemoveHook(HwndHook);
+                if (taskbarWinEventHook != IntPtr.Zero)
+                {
+                    User32.UnhookWinEvent(taskbarWinEventHook);
+                    taskbarWinEventHook = IntPtr.Zero;
+                }
                 IsShown = false;
                 WasClosed = true;
                 RaiseEvent(new RoutedEventArgs(ClosedRoutedEvent));
@@ -252,6 +308,10 @@ namespace Playnite.Controls
                 hwndSource = HwndSource.FromHwnd(Handle);
                 hwndSource.AddHook(HwndHook);
                 IsShown = true;
+                if (WindowState == WindowState.Maximized && hasAutoHideTaskbarOnMonitor)
+                {
+                    RefreshMaximizedFrame();
+                }
                 RaiseEvent(new RoutedEventArgs(LoadedRoutedEvent));
             };
 
@@ -401,6 +461,92 @@ namespace Playnite.Controls
 
         private IntPtr HwndHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            // WindowChrome makes borderless WPF windows cover the taskbar when maximized.
+            // Use the monitor work area so the shell can reveal an auto-hidden taskbar.
+            if (msg == 0x0024) // WM_GETMINMAXINFO
+            {
+                var monitor = User32.MonitorFromWindow(hwnd, MonitorOptions.MONITOR_DEFAULTTONEAREST);
+                if (monitor != IntPtr.Zero)
+                {
+                    var monitorInfo = User32.GetMonitorInfo(monitor);
+                    var minMaxInfo = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+                    hasAutoHideTaskbarOnMonitor = false;
+                    autoHideTaskbarWindows.Clear();
+                    minMaxInfo.ptMaxPosition = new POINT(
+                        monitorInfo.rcWork.Left - monitorInfo.rcMonitor.Left,
+                        monitorInfo.rcWork.Top - monitorInfo.rcMonitor.Top);
+                    minMaxInfo.ptMaxSize = new POINT(
+                        monitorInfo.rcWork.Right - monitorInfo.rcWork.Left,
+                        monitorInfo.rcWork.Bottom - monitorInfo.rcWork.Top);
+
+                    // An auto-hidden taskbar does not reduce rcWork. Leave a one-pixel
+                    // strip on its edge so the shell can detect the pointer reaching it.
+                    foreach (AppBarEdge edge in Enum.GetValues(typeof(AppBarEdge)))
+                    {
+                        var appBarData = new AppBarData
+                        {
+                            Size = Marshal.SizeOf(typeof(AppBarData)),
+                            Edge = (uint)edge,
+                            Bounds = monitorInfo.rcMonitor
+                        };
+
+                        var appBar = ShellAppBarMessage(ABM_GETAUTOHIDEBAREX, ref appBarData);
+                        if (appBar == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        hasAutoHideTaskbarOnMonitor = true;
+                        autoHideTaskbarWindows.Add(appBar);
+
+                        switch (edge)
+                        {
+                            case AppBarEdge.Left:
+                                minMaxInfo.ptMaxPosition.X++;
+                                minMaxInfo.ptMaxSize.X--;
+                                break;
+                            case AppBarEdge.Top:
+                                minMaxInfo.ptMaxPosition.Y++;
+                                minMaxInfo.ptMaxSize.Y--;
+                                break;
+                            case AppBarEdge.Right:
+                                minMaxInfo.ptMaxSize.X--;
+                                break;
+                            case AppBarEdge.Bottom:
+                                minMaxInfo.ptMaxSize.Y--;
+                                break;
+                        }
+                    }
+
+                    Marshal.StructureToPtr(minMaxInfo, lParam, true);
+                    handled = true;
+                    RegisterTaskbarWinEventHook();
+                }
+            }
+
+            if (msg == WM_SIZE && wParam.ToInt32() == SIZE_MAXIMIZED &&
+                hasAutoHideTaskbarOnMonitor && !isRefreshingMaximizedFrame)
+            {
+                isRefreshingMaximizedFrame = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(RefreshMaximizedFrame));
+            }
+
+            if (hasAutoHideTaskbarOnMonitor && WindowState == WindowState.Maximized && msg == WM_MOUSEMOVE)
+            {
+                var trackMouse = new TrackMouseEventData
+                {
+                    Size = (uint)Marshal.SizeOf(typeof(TrackMouseEventData)),
+                    Flags = TME_LEAVE,
+                    Window = hwnd
+                };
+                TrackMouseEvent(ref trackMouse);
+            }
+
+            if (hasAutoHideTaskbarOnMonitor && WindowState == WindowState.Maximized && msg == WM_MOUSELEAVE)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(RefreshMaximizedFrame));
+            }
+
             if (msg == Winuser.WM_HOTKEY)
             {
                 var hotKeyId = wParam.ToInt32();
@@ -412,6 +558,81 @@ namespace Playnite.Controls
             }
 
             return IntPtr.Zero;
+        }
+
+        private void RegisterTaskbarWinEventHook()
+        {
+            if (taskbarWinEventHook != IntPtr.Zero || !hasAutoHideTaskbarOnMonitor)
+            {
+                return;
+            }
+
+            taskbarWinEventHook = User32.SetWinEventHook(
+                (uint)AppBarEvent.ObjectShow,
+                (uint)AppBarEvent.ObjectLocationChange,
+                IntPtr.Zero,
+                taskbarWinEventCallback,
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT);
+        }
+
+        private void TaskbarWinEventCallback(IntPtr hook, uint eventType, IntPtr window, int objectId,
+            int childId, uint eventThread, uint eventTime)
+        {
+            if ((eventType == (uint)AppBarEvent.ObjectShow || eventType == (uint)AppBarEvent.ObjectLocationChange) &&
+                objectId == OBJID_WINDOW && childId == CHILDID_SELF && autoHideTaskbarWindows.Contains(window))
+            {
+                if (IsVisible && WindowState == WindowState.Maximized && IsAutoHideTaskbarVisible())
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(RefreshMaximizedFrame));
+                }
+            }
+        }
+
+        private bool IsAutoHideTaskbarVisible()
+        {
+            foreach (var taskbar in autoHideTaskbarWindows)
+            {
+                if (User32.IsWindowVisible(taskbar) && User32.GetWindowRect(taskbar, out var taskbarBounds) &&
+                    taskbarBounds.Width > 1 && taskbarBounds.Height > 1)
+                {
+                    var monitor = User32.MonitorFromWindow(Handle, MonitorOptions.MONITOR_DEFAULTTONEAREST);
+                    if (monitor != IntPtr.Zero)
+                    {
+                        var monitorBounds = User32.GetMonitorInfo(monitor).rcMonitor;
+                        if (taskbarBounds.Left < monitorBounds.Right && taskbarBounds.Right > monitorBounds.Left &&
+                            taskbarBounds.Top < monitorBounds.Bottom && taskbarBounds.Bottom > monitorBounds.Top)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private void RefreshMaximizedFrame()
+        {
+            try
+            {
+                if (!IsVisible || WindowState != WindowState.Maximized || Handle == IntPtr.Zero ||
+                    !User32.GetWindowRect(Handle, out var bounds))
+                {
+                    return;
+                }
+
+                User32.SetWindowPos(Handle, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height,
+                    SWP.FRAMECHANGED | SWP.NOCOPYBITS | SWP.NOZORDER | SWP.NOOWNERZORDER | SWP.NOACTIVATE);
+                User32.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero,
+                    RDW.INVALIDATE | RDW.FRAME | RDW.ALLCHILDREN | RDW.UPDATENOW);
+                InvalidateVisual();
+            }
+            finally
+            {
+                isRefreshingMaximizedFrame = false;
+            }
         }
 
         public void RegisterHotKeyHandler(int hotKeyId, HotKey hotKey, Action handler)

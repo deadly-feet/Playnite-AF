@@ -7,6 +7,9 @@ using System.Threading.Tasks;
 
 namespace Playnite.Native
 {
+    public delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr window, int objectId,
+        int childId, uint eventThread, uint eventTime);
+
     public static class Winuser
     {
         public const int GWL_STYLE = -16;
@@ -338,6 +341,21 @@ namespace Playnite.Native
         NOZORDER = 0x0004,
         SHOWWINDOW = 0x0040,
         TOPMOST = NOACTIVATE | NOOWNERZORDER | NOSIZE | NOMOVE | NOREDRAW | NOSENDCHANGING
+    }
+
+    [Flags]
+    public enum RDW : uint
+    {
+        INVALIDATE = 0x0001,
+        UPDATENOW = 0x0100,
+        FRAME = 0x0400,
+        ALLCHILDREN = 0x0080
+    }
+
+    public enum AppBarEvent : uint
+    {
+        ObjectShow = 0x8002,
+        ObjectLocationChange = 0x800B
     }
 
     public enum MonitorOptions : uint
